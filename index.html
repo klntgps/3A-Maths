@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>主題樂園行程規劃</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            /* A fun, light background color */
+            background-color: #f0f9ff;
+            /* Prevent scrolling on body when dragging on mobile if needed, though usually handled by overflow containers */
+            overscroll-behavior-y: none; 
+        }
+
+        /* Custom styles for the blocks */
+        .block {
+            position: relative; /* Changed to relative for the palette */
+            padding: 4px 8px; /* Adjusted padding */
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            cursor: grab;
+            transition: opacity 0.2s ease, box-shadow 0.2s ease, transform 0.1s ease;
+            border: 2px solid rgba(0,0,0,0.1);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            user-select: none;
+            box-sizing: border-box;
+            overflow: hidden; /* Keep content inside */
+        }
+
+        .block:active {
+            cursor: grabbing;
+            transform: scale(1.02);
+            z-index: 100; /* Pop up when grabbing */
+        }
+
+        .block.dragging {
+            opacity: 0.5;
+            z-index: 1000;
+        }
+
+        /* Colors for blocks */
+        .activity-block {
+            background-color: #3b82f6; /* Blue-600 */
+            border-color: #1d4ed8; /* Blue-800 */
+        }
+
+        /* NEW: Park Area Specific Block Colors */
+        .park-a-block {
+            background-color: #f59e0b; /* yellow-500 */
+            border-color: #b45309; /* yellow-700 */
+        }
+        /* Area B uses the default .activity-block (blue) */
+        .park-c-block {
+            background-color: #a855f7; /* purple-500 */
+            border-color: #7e22ce; /* purple-700 */
+        }
+        .park-d-block {
+            background-color: #f97316; /* orange-500 */
+            border-color: #c2410c; /* orange-700 */
+        }
+        .park-e-block {
+            background-color: #22c55e; /* green-500 */
+            border-color: #15803d; /* green-700 */
+        }
+
+        .travel-block {
+            background-color: #0d9488; /* CHANGED: teal-600 */
+            border-color: #115e59; /* CHANGED: teal-800 */
+        }
+        
+        /* Timetable styles */
+        #timetable {
+            position: relative;
+            /* 120 minutes (11am to 1pm = 2 hours) * 9px/min = 1080px height */
+            height: 1080px; 
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            overflow: hidden; /* Hide anything that goes outside */
+            padding-left: 80px; /* Reduced slightly for mobile optimization */
+        }
+
+        @media (min-width: 768px) {
+            #timetable {
+                padding-left: 128px; /* Original 8rem */
+            }
+        }
+        
+        /* The container for blocks dropped onto the timetable */
+        #timetable-drop-area {
+            position: absolute;
+            top: 0;
+            left: 80px;
+            right: 0;
+            bottom: 0;
+        }
+
+        @media (min-width: 768px) {
+            #timetable-drop-area {
+                left: 128px;
+            }
+        }
+
+        /* Hour marker line */
+        .hour-marker {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background-color: #e0e0e0; /* Light gray line */
+            z-index: 1;
+        }
+        /* Indent lines to match padding */
+        #timetable .hour-marker,
+        #timetable .half-hour-marker {
+            left: 80px;
+        }
+        @media (min-width: 768px) {
+            #timetable .hour-marker,
+            #timetable .half-hour-marker {
+                left: 128px;
+            }
+        }
+
+        /* New: Half-hour marker line */
+        .half-hour-marker {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background-color: #f3f4f6; /* Faint gray line */
+            z-index: 1;
+        }
+
+        /* Time label (10:00, 11:00, etc.) */
+        .time-label {
+            position: absolute;
+            left: 8px; /* 0.5rem */
+            font-size: 0.875rem; /* text-sm */
+            font-weight: 600;
+            color: #4b5563; /* gray-600 */
+            /* Center vertically against the line */
+            transform: translateY(-50%);
+            z-index: 2;
+            background-color: white; /* Cover the line behind it */
+            padding: 0 4px;
+        }
+        
+        /* New: Half-hour time label */
+        .half-time-label {
+            position: absolute;
+            left: 8px; 
+            font-size: 0.75rem; /* text-xs */
+            font-weight: 500;
+            color: #9ca3af; /* gray-400 */
+            transform: translateY(-50%);
+            z-index: 2;
+            background-color: white; 
+            padding: 0 4px;
+        }
+
+        /* Style for the holding palette */
+        #palette {
+            min-height: 150px;
+            border-radius: 12px;
+            background-color: #ffffff;
+            border: 2px dashed #d1d5db; /* gray-300 */
+            padding: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-content: flex-start;
+            transition: all 0.2s ease;
+        }
+        
+        /* Highlight drop zones on drag over */
+        .drag-over {
+            border-color: #3b82f6 !important; /* blue-500 */
+            background-color: #eff6ff !important; /* blue-50 */
+        }
+        
+        /* Make blocks on the timetable absolute */
+        #timetable-drop-area > .block {
+            position: absolute;
+            left: 5%; /* Indent slightly */
+            width: 90%; /* Take up most of the width */
+            z-index: 10;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+
+        /* Hide "時間" span on small blocks */
+        .block-duration-label {
+            display: inline;
+        }
+
+        /* Hide details on small blocks */
+        .block.too-small .block-duration-label {
+            display: none;
+        }
+        /* Hide time display (e.g., 10:00-10:15) on small ACTIVITY blocks */
+        .activity-block.too-small .block-time-display {
+            display: none;
+        }
+        /* Hide activity-specific details on small blocks */
+        .block.too-small .activity-detail {
+            display: none;
+        }
+
+        /* --- NEW STYLES --- */
+        /* Style for the new park area containers */
+        .park-area {
+            border-radius: 8px;
+            padding: 12px;
+            margin-top: 16px;
+        }
+        .park-area h3 {
+            font-size: 1rem; /* text-base */
+            font-weight: 700; /* font-bold */
+            margin-bottom: 8px;
+            color: #374151; /* gray-700 */
+        }
+        
+        /* Style for the new attraction buttons */
+        .attraction-btn {
+            padding: 6px 10px;
+            border-radius: 6px;
+            background-color: rgba(255, 255, 255, 0.7);
+            color: #374151;
+            font-weight: 500;
+            font-size: 0.875rem; /* text-sm */
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: left; /* NEW: Align text to the left */
+            width: 100%; /* Full width on mobile/grid */
+        }
+        @media(min-width: 640px) {
+            .attraction-btn {
+                width: auto;
+            }
+        }
+
+        .attraction-btn:hover {
+            background-color: rgba(255, 255, 255, 1);
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        /* NEW: Travel Button Style */
+        .travel-btn {
+            padding: 6px 12px;
+            border-radius: 6px;
+            background-color: #0d9488; /* CHANGED: teal-600 */
+            color: white;
+            font-weight: 500;
+            font-size: 0.875rem; /* text-sm */
+            border: 1px solid #115e59; /* CHANGED: teal-800 */
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .travel-btn:hover {
+            background-color: #0f766e; /* CHANGED: teal-700 */
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        /* --- NEW: Remove Area Style --- */
+        #remove-area {
+            min-height: 100px;
+            border-radius: 12px;
+            background-color: #fee2e2; /* red-100 */
+            border: 2px dashed #ef4444; /* red-500 */
+            padding: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #b91c1c; /* red-800 */
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+        #remove-area.drag-over {
+            border-color: #b91c1c; /* red-800 */
+            background-color: #fca5a5; /* red-300 */
+            color: #7f1d1d; /* red-900 */
+        }
+        /* --- END NEW STYLES --- */
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <h1 class="text-3xl md:text-4xl font-bold text-center text-blue-800 mb-6">
+            主題樂園行程規劃
+        </h1>
+        <p class="text-center text-gray-600 mb-8">
+            由左邊新增活動或交通，然後將它們拖到右邊的時間表上吧！
+        </p>
+
+        <!-- Main container: Controls on left, Timetable on right -->
+        <div class="flex flex-col lg:flex-row gap-8">
+
+            <!-- Left Panel: Controls & Block Palette -->
+            <div class="w-full lg:w-1/3 space-y-6">
+                
+                <!-- Create Activity Block -->
+                <div class="bg-white p-5 rounded-xl shadow-lg border border-blue-200">
+                    <h2 class="text-xl font-bold text-blue-700 mb-4">1. 新增遊玩設施</h2>
+                    <p class="text-sm text-gray-600 mb-2">點選下方的遊樂設施，會將預設時間（遊玩20分, 排隊10分）的區塊新增到「3. 拖曳區塊」。</p>
+                    <div class="space-y-3 max-h-[400px] overflow-y-auto pr-2" id="activity-selection-container">
+                        
+                        <!-- NEW Park Area Sections -->
+                        <div class="park-area bg-yellow-200" id="park-area-a">
+                            <h3 class="text-yellow-900">【A.明日世界】</h3>
+                            <div class="flex flex-wrap gap-2">
+                                <!-- Buttons will be injected here by JS -->
+                            </div>
+                        </div>
+
+                        <div class="park-area bg-blue-200" id="park-area-b">
+                            <h3 class="text-blue-900">【B.幻想世界】</h3>
+                            <div class="flex flex-wrap gap-2">
+                                <!-- Buttons will be injected here by JS -->
+                            </div>
+                        </div>
+
+                        <div class="park-area bg-purple-200" id="park-area-c">
+                            <h3 class="text-purple-900">【C.反斗奇兵大本營】</h3>
+                            <div class="flex flex-wrap gap-2">
+                                <!-- Buttons will be injected here by JS -->
+                            </div>
+                        </div>
+
+                        <div class="park-area bg-orange-200" id="park-area-d">
+                            <h3 class="text-orange-900">【D.迷離莊園】</h3>
+                            <div class="flex flex-wrap gap-2">
+                                <!-- Buttons will be injected here by JS -->
+                            </div>
+                        </div>
+
+                        <div class="park-area bg-green-200" id="park-area-e">
+                            <h3 class="text-green-900">【E.探險世界】</h3>
+                            <div class="flex flex-wrap gap-2">
+                                <!-- Buttons will be injected here by JS -->
+                            </div>
+                        </div>
+                        
+                    </div>
+                </div>
+                
+                <!-- Create Travel Block -->
+                <div class="bg-white p-5 rounded-xl shadow-lg border border-teal-200" id="travel-selection-container">
+                    <h2 class="text-xl font-bold text-teal-700 mb-4">2. 新增步行時間</h2>
+                    <div class="space-y-3">
+                        <p class="block text-sm font-medium text-gray-700">點選要新增的步行時間：</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button class="travel-btn" data-duration="5">5 分鐘</button>
+                            <button class="travel-btn" data-duration="10">10 分鐘</button>
+                            <button class="travel-btn" data-duration="15">15 分鐘</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Block Palette -->
+                <div>
+                    <h2 class="text-xl font-bold text-gray-800 mb-4">3. 拖曳區塊</h2>
+                    <p class="text-sm text-gray-600 mb-2">在這裡新增你的區塊，然後把它們拖到右邊的時間表！</p>
+                    <!-- This is a dropzone -->
+                    <div id="palette" class="dropzone-area min-h-[150px]">
+                        <!-- New blocks will be added here -->
+                    </div>
+                </div>
+
+                <!-- NEW: Remove Area -->
+                <div>
+                    <h2 class="text-xl font-bold text-gray-800 mb-4">4. 移除選項</h2>
+                    <p class="text-sm text-gray-600 mb-2">將上面的區塊拖曳到這裡來移除。</p>
+                    <!-- This is a dropzone -->
+                    <div id="remove-area" class="dropzone-area">
+                        <span>將區塊拖到此處刪除</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Timetable -->
+            <div class="w-full lg:w-2/3">
+                <!-- Timetable container -->
+                <div id="timetable" class="dropzone-area">
+                    <!-- This div is the actual drop target inside the timetable -->
+                    <div id="timetable-drop-area"></div>
+                    
+                    <!-- Timetable lines and labels will be generated by JS -->
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Custom Alert Modal -->
+    <div id="custom-alert" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-[2000]" style="display: none;">
+        <div class="bg-white rounded-lg shadow-xl p-6 max-w-sm w-full">
+            <h3 id="custom-alert-title" class="text-lg font-bold text-red-600"></h3>
+            <p id="custom-alert-message" class="text-gray-700 mt-2"></p>
+            <button id="custom-alert-close" class="mt-4 w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">
+                明白
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- CONSTANTS ---
+        const PIXELS_PER_MINUTE = 9; // Each minute is 9px high (3 * 3)
+        const TIMETABLE_START_HOUR = 11; // 11:00 AM
+        const TIMETABLE_END_HOUR = 13;   // 1:00 PM
+        const TOTAL_HOURS = TIMETABLE_END_HOUR - TIMETABLE_START_HOUR; // 2 hours
+        const SNAP_MINUTES = 5; // Snap to nearest 5 minutes
+        const SNAP_PIXELS = SNAP_MINUTES * PIXELS_PER_MINUTE;
+
+        // --- DOM ELEMENTS ---
+        const activitySelectionContainer = document.getElementById('activity-selection-container');
+        const travelSelectionContainer = document.getElementById('travel-selection-container');
+        const palette = document.getElementById('palette');
+        const timetable = document.getElementById('timetable');
+        const timetableDropArea = document.getElementById('timetable-drop-area');
+        const removeArea = document.getElementById('remove-area');
+        
+        // --- Custom Alert Elements ---
+        const alertModal = document.getElementById('custom-alert');
+        const alertTitle = document.getElementById('custom-alert-title');
+        const alertMessage = document.getElementById('custom-alert-message');
+        const alertCloseBtn = document.getElementById('custom-alert-close');
+        
+        let blockCounter = 0; // To give each block a unique ID
+        let draggedBlockId = null; // ID of block being dragged
+
+        // --- ATTRACTION DATA ---
+        const attractionsData = {
+            "A": {
+                areaName: "【A.明日世界】",
+                containerId: "park-area-a",
+                attractions: [
+                    { name: "A1.蟻俠與黃蜂女：擊戰特攻", wait: 5, play: 5 }
+                ]
+            },
+            "B": {
+                areaName: "【B.幻想世界】",
+                containerId: "park-area-b",
+                attractions: [
+                    { name: "B1.瘋帽子旋轉杯", wait: 5, play: 5 },
+                    { name: "B2.小熊維尼歷險之旅", wait: 20, play: 5 },
+                    { name: "B3.灰姑娘旋轉木馬", wait: 5, play: 5 },
+                    { name: "B4.小飛象旋轉世界", wait: 15, play: 5 },
+                    { name: "B5.米奇幻想曲", wait: 10, play: 5 }
+                ]
+            },
+            "C": {
+                areaName: "【C.反斗奇兵大本營】",
+                containerId: "park-area-c",
+                attractions: [
+                    { name: "C1.轉轉彈弓狗", wait: 10, play: 5 },
+                    { name: "C2.玩具兵團調降傘", wait: 10, play: 5 }
+                ]
+            },
+            "D": {
+                areaName: "【D.迷離莊園】",
+                containerId: "park-area-d",
+                attractions: [
+                    { name: "D1.迷離大宅", wait: 5, play: 5 }
+                ]
+            },
+            "E": {
+                areaName: "【E.探險世界】",
+                containerId: "park-area-e",
+                attractions: [
+                    { name: "E1.森林河流之旅", wait: 15, play: 5 }
+                ]
+            }
+        };
+
+        // --- INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            createTimetableUI();
+            populateAttractionButtons();
+            setupDragAndDropHandlers();
+        });
+
+        /**
+         * Populates the attraction buttons from the data
+         */
+        function populateAttractionButtons() {
+            for (const key in attractionsData) {
+                const area = attractionsData[key];
+                const areaContainer = document.getElementById(area.containerId);
+                if (!areaContainer) continue;
+
+                const buttonContainer = areaContainer.querySelector('.flex');
+                buttonContainer.innerHTML = ''; // Clear any existing buttons
+
+                area.attractions.forEach(attraction => {
+                    const button = document.createElement('button');
+                    button.className = 'attraction-btn'; 
+                    button.dataset.name = attraction.name;
+                    button.dataset.wait = attraction.wait;
+                    button.dataset.play = attraction.play;
+                    button.dataset.areaKey = key; 
+                    
+                    button.innerHTML = `
+                        <div class="font-medium">${attraction.name}</div>
+                        <div class="text-xs opacity-80 mt-1">
+                            <span>等候: ${attraction.wait}分鐘</span> | 
+                            <span>遊玩: ${attraction.play}分鐘</span>
+                        </div>
+                    `;
+                    buttonContainer.appendChild(button);
+                });
+            }
+        }
+
+        // --- FUNCTIONS ---
+
+        function showAlert(title, message) {
+            alertTitle.textContent = title;
+            alertMessage.textContent = message;
+            alertModal.style.display = 'flex';
+        }
+
+        alertCloseBtn.addEventListener('click', () => {
+            alertModal.style.display = 'none';
+        });
+
+        function createTimetableUI() {
+            for (let i = 0; i <= TOTAL_HOURS; i++) {
+                const hour = TIMETABLE_START_HOUR + i;
+                const topPosition = i * 60 * PIXELS_PER_MINUTE;
+
+                const hourMarker = document.createElement('div');
+                hourMarker.className = 'hour-marker';
+                hourMarker.style.top = `${topPosition}px`;
+                timetable.appendChild(hourMarker);
+
+                const timeLabel = document.createElement('span');
+                timeLabel.className = 'time-label';
+                timeLabel.style.top = `${topPosition}px`;
+                timeLabel.textContent = formatTime(hour * 60); 
+                timetable.appendChild(timeLabel);
+
+                if (i < TOTAL_HOURS) {
+                    const halfHourTop = topPosition + (30 * PIXELS_PER_MINUTE);
+                    
+                    const halfHourMarker = document.createElement('div');
+                    halfHourMarker.className = 'half-hour-marker';
+                    halfHourMarker.style.top = `${halfHourTop}px`;
+                    timetable.appendChild(halfHourMarker);
+
+                    const halfTimeLabel = document.createElement('span');
+                    halfTimeLabel.className = 'half-time-label';
+                    halfTimeLabel.style.top = `${halfHourTop}px`;
+                    halfTimeLabel.textContent = formatTime((hour * 60) + 30);
+                    timetable.appendChild(halfTimeLabel);
+                }
+            }
+        }
+
+        function formatTime(totalMinutes) {
+            const hours24 = Math.floor(totalMinutes / 60);
+            const minutes = totalMinutes % 60;
+            const ampm = hours24 >= 12 ? 'pm' : 'am';
+            let hours12 = hours24 % 12;
+            if (hours12 === 0) hours12 = 12;
+            const formattedMinutes = minutes < 10 ? '0' + minutes : minutes;
+            return `${hours12}:${formattedMinutes}${ampm}`;
+        }
+
+        function updateBlockTimeDisplay(block, newTop) {
+            const timeDisplayEl = block.querySelector('.block-time-display');
+            if (!timeDisplayEl) return;
+
+            const minutesFromStart = Math.round(newTop / PIXELS_PER_MINUTE);
+            const durationInMinutes = parseInt(block.dataset.duration, 10);
+            
+            const startTimeInMinutes = (TIMETABLE_START_HOUR * 60) + minutesFromStart;
+            const endTimeInMinutes = startTimeInMinutes + durationInMinutes;
+
+            const startTimeStr = formatTime(startTimeInMinutes);
+            const endTimeStr = formatTime(endTimeInMinutes);
+
+            timeDisplayEl.textContent = `(${startTimeStr} - ${endTimeStr})`;
+        }
+
+        function createBlock(type, name, duration, waitTime = 0, areaKey = null) {
+            duration = parseInt(duration, 10);
+            waitTime = parseInt(waitTime, 10) || 0;
+
+            if (isNaN(duration) || duration < 0) return;
+            if (type === 'travel' && duration <= 0) return;
+            if (type === 'activity' && duration === 0 && waitTime === 0) return;
+            
+            blockCounter++;
+            const block = document.createElement('div');
+            
+            let totalDuration, blockHeight, displayText;
+
+            block.id = `block-${blockCounter}`;
+            block.draggable = true;
+            block.className = 'block'; 
+
+            if (type === 'activity') {
+                totalDuration = duration + waitTime;
+                blockHeight = totalDuration * PIXELS_PER_MINUTE;
+                displayText = `
+                    <div class="flex justify-between items-start w-full">
+                        <span class="font-bold">${name}</span>
+                        <span class="block-time-display text-xs font-bold whitespace-nowrap ml-2"></span>
+                    </div>
+                    <div class="mt-1">
+                        <span class="block text-xs opacity-90 activity-detail">排隊: ${waitTime}分, 遊玩: ${duration}分</span>
+                        <span class="block text-xs opacity-90 font-medium activity-detail">總共: ${totalDuration} 分鐘</span>
+                    </div>
+                `;
+
+                let colorClass = 'activity-block';
+                if (areaKey === 'A') colorClass = 'park-a-block';
+                else if (areaKey === 'C') colorClass = 'park-c-block';
+                else if (areaKey === 'D') colorClass = 'park-d-block';
+                else if (areaKey === 'E') colorClass = 'park-e-block';
+                block.classList.add(colorClass);
+
+            } else { // 'travel'
+                totalDuration = duration;
+                blockHeight = totalDuration * PIXELS_PER_MINUTE;
+                displayText = `
+                    <div class="flex justify-between items-start w-full">
+                        <span class="font-bold">${name}</span>
+                        <span class="block-time-display text-xs font-bold whitespace-nowrap ml-2"></span>
+                    </div>
+                    <div class="mt-1">
+                        <span class="text-xs opacity-90">(${totalDuration}<span class="block-duration-label"> 分鐘</span>)</span>
+                    </div>
+                `;
+                block.classList.add('travel-block');
+            }
+
+            block.style.height = `${blockHeight}px`;
+            block.dataset.type = type;
+            block.dataset.duration = totalDuration;
+            block.dataset.name = name;
+            block.innerHTML = displayText;
+
+            if (blockHeight < 45) {
+                block.classList.add('too-small');
+            }
+
+            // Add drag event listeners
+            block.addEventListener('dragstart', handleDragStart);
+            block.addEventListener('dragend', handleDragEnd);
+            
+            palette.appendChild(block);
+        }
+
+        // --- EVENT HANDLERS ---
+
+        function handleAttractionSelect(e) {
+            const clickedBtn = e.target.closest('.attraction-btn');
+            if (!clickedBtn) return; 
+
+            const name = clickedBtn.dataset.name;
+            const defaultPlayTime = parseInt(clickedBtn.dataset.play, 10);
+            const defaultWaitTime = parseInt(clickedBtn.dataset.wait, 10);
+            const areaKey = clickedBtn.dataset.areaKey; 
+            
+            if (isNaN(defaultPlayTime) || isNaN(defaultWaitTime)) return;
+            
+            createBlock('activity', name, defaultPlayTime, defaultWaitTime, areaKey);
+        }
+
+        activitySelectionContainer.addEventListener('click', handleAttractionSelect);
+
+        function handleTravelSelect(e) {
+            const clickedBtn = e.target.closest('.travel-btn');
+            if (!clickedBtn) return;
+
+            const duration = parseInt(clickedBtn.dataset.duration, 10);
+            if (isNaN(duration) || duration <= 0) return;
+            
+            createBlock('travel', '交通', duration, 0);
+        }
+
+        travelSelectionContainer.addEventListener('click', handleTravelSelect);
+
+        function snapToGrid(y) {
+            return Math.round(y / SNAP_PIXELS) * SNAP_PIXELS;
+        }
+
+        function isPositionValid(draggedBlock, newTop) {
+            const draggedTop = newTop;
+            const duration = parseInt(draggedBlock.dataset.duration, 10);
+            const draggedHeight = duration * PIXELS_PER_MINUTE;
+            const draggedBottom = draggedTop + draggedHeight;
+
+            const siblings = timetableDropArea.querySelectorAll('.block');
+
+            for (const sibling of siblings) {
+                if (sibling === draggedBlock) continue;
+
+                // Parse top from style (e.g. "100px" -> 100)
+                const siblingTop = parseFloat(sibling.style.top);
+                const siblingDuration = parseInt(sibling.dataset.duration, 10);
+                const siblingHeight = siblingDuration * PIXELS_PER_MINUTE;
+                const siblingBottom = siblingTop + siblingHeight;
+
+                // Check for overlap
+                // Two intervals [A,B] and [C,D] overlap if A < D and B > C
+                const isOverlap = (draggedTop < siblingBottom) && (draggedBottom > siblingTop);
+
+                if (isOverlap) {
+                    return false; 
+                }
+            }
+            return true;
+        }
+
+        // --- DRAG AND DROP HANDLERS ---
+
+        function setupDragAndDropHandlers() {
+            const dropZones = [palette, timetable, removeArea];
+
+            dropZones.forEach(zone => {
+                zone.addEventListener('dragover', handleDragOver);
+                zone.addEventListener('dragenter', handleDragEnter);
+                zone.addEventListener('dragleave', handleDragLeave);
+                zone.addEventListener('drop', handleDrop);
+            });
+        }
+
+        function handleDragStart(e) {
+            e.dataTransfer.setData('text/plain', e.target.id);
+            e.dataTransfer.effectAllowed = 'move';
+            e.target.classList.add('dragging');
+            draggedBlockId = e.target.id;
+        }
+
+        function handleDragEnd(e) {
+            e.target.classList.remove('dragging');
+            draggedBlockId = null;
+            
+            // Remove drag-over styles from all zones
+            [palette, timetable, removeArea].forEach(zone => {
+                zone.classList.remove('drag-over');
+                // Remove specific remove-area styling
+                if(zone.id === 'remove-area') zone.classList.remove('bg-red-300');
+            });
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault(); // Necessary to allow dropping
+            e.dataTransfer.dropEffect = 'move';
+        }
+
+        function handleDragEnter(e) {
+            e.preventDefault();
+            // closest('.dropzone-area') handles bubbling issues
+            const dropzone = e.target.closest('.dropzone-area');
+            if (dropzone) {
+                dropzone.classList.add('drag-over');
+            }
+        }
+
+        function handleDragLeave(e) {
+            const dropzone = e.target.closest('.dropzone-area');
+            // Ensure we're actually leaving the dropzone, not just entering a child element
+            if (dropzone && !dropzone.contains(e.relatedTarget)) {
+                dropzone.classList.remove('drag-over');
+            }
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            const dropzone = e.target.closest('.dropzone-area');
+            if (!dropzone) return;
+
+            dropzone.classList.remove('drag-over');
+            const id = e.dataTransfer.getData('text/plain');
+            const block = document.getElementById(id);
+            
+            if (!block) return;
+
+            // 1. Handle Drop to Remove Area
+            if (dropzone.id === 'remove-area') {
+                block.remove();
+                return;
+            }
+
+            // 2. Handle Drop to Palette
+            if (dropzone.id === 'palette') {
+                // Reset styles for palette
+                block.style.position = 'relative';
+                block.style.top = 'auto';
+                block.style.left = 'auto';
+                block.style.width = 'auto';
+                block.style.zIndex = '';
+                
+                // Clear the time display text inside the block since it's not scheduled
+                const timeDisplayEl = block.querySelector('.block-time-display');
+                if (timeDisplayEl) timeDisplayEl.textContent = '';
+
+                palette.appendChild(block);
+                return;
+            }
+
+            // 3. Handle Drop to Timetable
+            if (dropzone.id === 'timetable') {
+                const timetableRect = timetableDropArea.getBoundingClientRect();
+                
+                // Calculate drop position relative to the drop area container
+                const rawY = e.clientY - timetableRect.top;
+                
+                // Start with a standard Grid Snap
+                let finalY = snapToGrid(rawY);
+                
+                // --- Magnetic Snapping Logic ---
+                // Try to snap to the bottom of existing blocks for tighter packing
+                const siblings = timetableDropArea.querySelectorAll('.block');
+                const SNAP_THRESHOLD = 15; // Pixels distance to trigger magnetic snap
+
+                let bestDistance = Infinity;
+                let magneticY = null;
+
+                siblings.forEach(sibling => {
+                    if (sibling === block) return; // Skip self if moving within timetable
+                    
+                    const siblingTop = parseFloat(sibling.style.top);
+                    const siblingHeight = sibling.offsetHeight;
+                    const siblingBottom = siblingTop + siblingHeight;
+
+                    // Calculate distance from current cursor position (rawY) to sibling's bottom
+                    const dist = Math.abs(rawY - siblingBottom);
+
+                    if (dist < SNAP_THRESHOLD && dist < bestDistance) {
+                        bestDistance = dist;
+                        magneticY = siblingBottom;
+                    }
+                });
+
+                // If a magnetic snap was found, use it; otherwise stick to grid
+                if (magneticY !== null) {
+                    finalY = magneticY;
+                }
+
+                // --- Boundary Checks ---
+                const duration = parseInt(block.dataset.duration, 10);
+                const blockHeight = duration * PIXELS_PER_MINUTE;
+                const maxTop = (TOTAL_HOURS * 60 * PIXELS_PER_MINUTE) - blockHeight;
+
+                if (finalY < 0) finalY = 0;
+                if (finalY > maxTop) {
+                    showAlert('無法放置', '此安排會超出營業結束時間 (13:00)！');
+                    return; // Do not move the block
+                }
+
+                // --- Overlap Check ---
+                if (!isPositionValid(block, finalY)) {
+                    showAlert('無法放置', '該時段已與其他活動重疊！');
+                    return; // Do not move the block
+                }
+
+                // --- Finalize Move ---
+                block.style.position = 'absolute';
+                block.style.top = `${finalY}px`;
+                block.style.left = '5%'; // Indent slightly
+                block.style.width = '90%'; // Take up most of the width
+                block.style.zIndex = '10';
+                
+                // Actually move the element in the DOM
+                timetableDropArea.appendChild(block);
+                
+                // Update text
+                updateBlockTimeDisplay(block, finalY);
+            }
+        }
+    </script>
+</body>
+</html>
